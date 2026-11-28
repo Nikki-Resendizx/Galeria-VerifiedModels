@@ -140,6 +140,9 @@ body{background:#000;color:#fff;font-family:Arial;margin:0;padding:0;text-align:
   </div>
 </div>
 <script type="module">
+import { getApp } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-app.js";
+import { getFirestore, collection, onSnapshot, doc, getDoc, runTransaction, updateDoc, increment, addDoc, query, orderBy, serverTimestamp, deleteDoc } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-firestore.js";
+const db = getFirestore(getApp());
 let modeloActual=null, modelosDB=[], filtroServicio=null, currentSlide=0;
 const BOT_LINK = "https://t.me/GaleriaVerifiedModels_bot/Galeria";
 if(!localStorage.getItem('miAnonId')){ let tg=window.Telegram?.WebApp?.initDataUnsafe?.user; localStorage.setItem('miAnonId', tg?.id || 'anon_'+Math.random().toString(36).slice(2,7)); }
