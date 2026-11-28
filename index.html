@@ -143,6 +143,24 @@ body{background:#000;color:#fff;font-family:Arial;margin:0;padding:0;text-align:
 import { getApp } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-app.js";
 import { getFirestore, collection, onSnapshot, doc, getDoc, runTransaction, updateDoc, increment, addDoc, query, orderBy, serverTimestamp, deleteDoc } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-firestore.js";
 const db = getFirestore(getApp());
+
+// Registra cada apertura de la WebApp de Telegram en el tema 👥 USUARIOS.
+// Se envía initData íntegro para que el servidor valide la identidad con el token del bot.
+(async function registrarEntradaWebApp() {
+  try {
+    const webApp = window.Telegram?.WebApp;
+    if (!webApp?.initData) return;
+    webApp.ready();
+    await fetch('https://bot-galeria-render.onrender.com/api/webapp/visit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ initData: webApp.initData }),
+      keepalive: true
+    });
+  } catch (error) {
+    console.warn('No se pudo registrar la entrada a la WebApp:', error);
+  }
+})();
 let modeloActual=null, modelosDB=[], filtroServicio=null, currentSlide=0;
 const BOT_LINK = "https://t.me/GaleriaVerifiedModels_bot/Galeria";
 if(!localStorage.getItem('miAnonId')){ let tg=window.Telegram?.WebApp?.initDataUnsafe?.user; localStorage.setItem('miAnonId', tg?.id || 'anon_'+Math.random().toString(36).slice(2,7)); }
