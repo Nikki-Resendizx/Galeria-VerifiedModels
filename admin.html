@@ -6,6 +6,7 @@
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-app.js";
 import { getFirestore, collection, addDoc, doc, updateDoc, deleteDoc, onSnapshot, serverTimestamp, getDocs, query, orderBy } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-firestore.js";
+import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-auth.js";
 const firebaseConfig = {
   apiKey: "AIzaSyAIHevrpglvhHK3IsxpnkHlWpxnuf5o1So",
   authDomain: "galeria-verifiedmodels.firebaseapp.com",
@@ -17,6 +18,8 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
 window.db=db; window.col=collection; window.add=addDoc; window.docRef=doc; window.upd=updateDoc; window.del=deleteDoc; window.onSnap=onSnapshot; window.stamp=serverTimestamp; window.getDocs=getDocs; window.query=query; window.orderBy=orderBy;
+const auth=getAuth(app);
+window.auth=auth; window.signIn=signInWithEmailAndPassword; window.signOutFb=signOut; window.onAuth=onAuthStateChanged;
 </script>
 <style>
 body{background:#000;color:#fff;font-family:Arial;padding:15px;margin:0;text-align:center}
@@ -56,6 +59,7 @@ label{color:#ff8ec3;font-weight:bold;font-size:12px;display:block;text-align:lef
 <div id="login">
 <div style="font-size:28px;margin-bottom:8px">🔐</div>
 <p style="color:#ffb6da;font-size:12px;margin:0 0 12px">ACCESO RESTRINGIDO</p>
+<input id="email" type="email" placeholder="correo@ejemplo.com" autocomplete="username">
 <input id="pass" type="password" placeholder="Contraseña" autocomplete="current-password">
 <button class="btn btn-save" onclick="check()">🔐 𝙀𝙉𝙏𝙍𝘼𝙍 🔐</button>
 <div id="error">❌ Contraseña incorrecta</div>
@@ -135,26 +139,55 @@ label{color:#ff8ec3;font-weight:bold;font-size:12px;display:block;text-align:lef
 <script>
 let editId = null;
 let modelosCache = [];
-function check(){
-  let p = document.getElementById('pass').value;
-  if(p === atob("Tmlra2kwMTEy")){
-    sessionStorage.setItem('verified_admin','ok');
-    document.getElementById('login').style.display='none';
-    document.getElementById('panel').style.display='block';
-    iniciarFirebase();
-  } else {
-    document.getElementById('error').style.display='block';
+let panelIniciado=false;
+const ADMIN_UID='2xWKgZwbRGQ1tqVoukZ8U6myHM92';
+const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[m]));
+const urlSegura=(valor,permitirImagen=false)=>{const texto=String(valor||'');if(permitirImagen&&/^data:image\/(png|jpe?g|webp|gif);base64,/i.test(texto))return texto;try{const u=new URL(texto);return (u.protocol==='https:'||u.protocol==='http:')?u.href:'';}catch{return '';}};
+function mostrarErrorLogin(mensaje){
+  const error=document.getElementById('error');
+  error.textContent=mensaje;
+  error.style.display='block';
+  setTimeout(()=>error.style.display='none',3500);
+}
+async function check(){
+  const email=document.getElementById('email').value.trim();
+  const pass=document.getElementById('pass').value;
+  if(!email||!pass){mostrarErrorLogin('❌ Escribe tu correo y contraseña');return;}
+  try{
+    await signIn(auth,email,pass);
     document.getElementById('pass').value='';
-    setTimeout(()=>document.getElementById('error').style.display='none',2000);
+  }catch(e){
+    document.getElementById('pass').value='';
+    mostrarErrorLogin('❌ Correo o contraseña incorrectos');
   }
 }
-function logout(){ sessionStorage.removeItem('verified_admin'); location.reload(); }
-if(sessionStorage.getItem('verified_admin')==='ok'){
-  document.getElementById('login').style.display='none';
-  document.getElementById('panel').style.display='block';
-  setTimeout(iniciarFirebase,500);
-}
+async function logout(){ await signOutFb(auth); location.reload(); }
+document.addEventListener('DOMContentLoaded',()=>{
+  onAuth(auth,async user=>{
+    if(!user){
+      document.getElementById('login').style.display='block';
+      document.getElementById('panel').style.display='none';
+      return;
+    }
+    try{
+      const token=await user.getIdTokenResult(true);
+      if(token.claims.admin!==true && user.uid!==ADMIN_UID){
+        await signOutFb(auth);
+        mostrarErrorLogin('❌ Esta cuenta no tiene permiso de administrador');
+        return;
+      }
+    }catch(e){
+      await signOutFb(auth);
+      mostrarErrorLogin('❌ No se pudo verificar tu permiso');
+      return;
+    }
+    document.getElementById('login').style.display='none';
+    document.getElementById('panel').style.display='block';
+    if(!panelIniciado){panelIniciado=true;iniciarFirebase();}
+  });
+});
 document.getElementById('pass').addEventListener('keypress',e=>{if(e.key==='Enter')check()});
+document.getElementById('email').addEventListener('keypress',e=>{if(e.key==='Enter')check()});
 function cargarDeGaleria(input, idInput, idPrev){
   let file = input.files[0]; if(!file) return;
   let reader = new FileReader();
@@ -165,7 +198,7 @@ function cargarDeGaleria(input, idInput, idPrev){
     if(num){ document.getElementById('phRef'+num).style.display='none'; document.getElementById('delRef'+num).style.display='block'; }
   }; reader.readAsDataURL(file);
 }
-function previewUrl(url, idPrev){ if(url.length>10){ let img=document.getElementById(idPrev); img.src=url; img.style.display='block'; img.onerror=()=>img.style.display='none'; } }
+function previewUrl(url, idPrev){ const segura=urlSegura(url,true); if(segura){ let img=document.getElementById(idPrev); img.src=segura; img.style.display='block'; img.onerror=()=>img.style.display='none'; } }
 function quitarRef(num){
   document.getElementById('foto'+(num===1?2:num===2?3:4)).value='';
   document.getElementById('prevRef'+num).style.display='none';
@@ -178,7 +211,7 @@ function iniciarFirebase(){
     modelosCache=[];
     snap.forEach(d=> modelosCache.push({id:d.id,...d.data()}));
     listar();
-  });
+  }, e=>alert('No se pudo cargar el panel: '+e.message));
 }
 function listar(){
   document.getElementById('count').innerText = modelosCache.length;
@@ -188,22 +221,33 @@ function listar(){
     let total = (m.votosMalo||0)+(m.votosBueno||0);
     let pBueno = total?Math.round((m.votosBueno||0)/total*100):0;
     html+=`<div class="item">
-      <img src="${m.foto}" onerror="this.src='Logo.webp'"><div><b>${m.perfil}</b><span>@${m.username} • ${m.edad}A • ${total} votos (${pBueno}% 👍🏻)</span></div>
+      <img src="${esc(urlSegura(m.foto,true))}" onerror="this.src='logo.webp'"><div><b>${esc(m.perfil)}</b><span>@${esc(m.username)} • ${esc(m.edad)}A • ${total} votos (${pBueno}% 👍🏻)</span></div>
       <div class="btns-mini">
-        <button class="btn-mini btn-edit" onclick="editar('${m.id}')">✏️</button>
-        <button class="btn-mini btn-com" onclick="verComent('${m.id}','${m.perfil.replace(/'/g,'')}')">💬</button>
-        <button class="btn-mini btn-reset" onclick="resetVotos('${m.id}')">♻️</button>
-        <button class="btn-mini btn-del" onclick="borrar('${m.id}')">🗑️</button>
+        <button class="btn-mini btn-edit" data-action="editar" data-id="${esc(m.id)}">✏️</button>
+        <button class="btn-mini btn-com" data-action="verComent" data-id="${esc(m.id)}">💬</button>
+        <button class="btn-mini btn-reset" data-action="resetVotos" data-id="${esc(m.id)}">♻️</button>
+        <button class="btn-mini btn-del" data-action="borrar" data-id="${esc(m.id)}">🗑️</button>
       </div>
     </div>`;
   });
   document.getElementById('listaModelos').innerHTML=html;
 }
+document.getElementById('listaModelos').addEventListener('click',e=>{
+  const button=e.target.closest('[data-action]');
+  if(!button)return;
+  const id=button.dataset.id;
+  if(button.dataset.action==='editar')editar(id);
+  else if(button.dataset.action==='verComent'){const m=modelosCache.find(x=>x.id===id);verComent(id,m?.perfil||'');}
+  else if(button.dataset.action==='resetVotos')resetVotos(id);
+  else if(button.dataset.action==='borrar')borrar(id);
+});
 async function avisarNuevaModelo(perfil, username, id, esEdicion){
   try{
+    const idToken = await auth.currentUser?.getIdToken();
+    if(!idToken) return;
     await fetch('/api/nueva_modelo',{
       method:'POST',
-      headers:{'Content-Type':'application/json'},
+      headers:{'Content-Type':'application/json','Authorization':'Bearer '+idToken},
       body: JSON.stringify({ perfil: perfil + (esEdicion? ' (EDITADA)' : ''), username, id })
     });
   }catch(e){ console.log('Aviso no enviado', e); }
@@ -229,6 +273,7 @@ window.guardar = async()=>{
     if(existente){ m.votosMalo = existente.votosMalo || 0; m.votosBueno = existente.votosBueno || 0; }
   } else { m.votosMalo=0; m.votosBueno=0; }
   if(!m.foto ||!m.perfil){ alert("Falta foto y nombre"); return; }
+  if(!urlSegura(m.foto,true) || [m.foto2,m.foto3,m.foto4].some(f=>f && !urlSegura(f,true)) || (m.canal_free && !urlSegura(m.canal_free))){ alert("Usa enlaces http/https válidos"); return; }
   try{
     if(editId){
       await upd(docRef(db,"modelos",editId), m);
@@ -284,10 +329,14 @@ window.verComent=async(id, nombre)=>{
   let snap = await getDocs(q);
   let html=''; snap.forEach(d=>{
     let c=d.data();
-    html+=`<div class="coment"><b>👤 ${c.tg_username||'Anon'} (ID: ${c.tg_id})</b><br><span style="color:#ddd">${c.texto}</span><br><small style="color:#666">${c.fecha?.seconds?new Date(c.fecha.seconds*1000).toLocaleString():''}</small><br><button class="btn-mini btn-del" style="margin-top:4px" onclick="borrarComent('${id}','${d.id}')">🗑️ Borrar</button></div>`;
+    html+=`<div class="coment"><b>👤 ${esc(c.tg_username||'Anon')} (ID: ${esc(c.tg_id)})</b><br><span style="color:#ddd">${esc(c.texto)}</span><br><small style="color:#666">${c.fecha?.seconds?new Date(c.fecha.seconds*1000).toLocaleString():''}</small><br><button class="btn-mini btn-del" style="margin-top:4px" data-modelo="${esc(id)}" data-comentario="${esc(d.id)}">🗑️ Borrar</button></div>`;
   });
   document.getElementById('listaComentAdmin').innerHTML= html || '<p style="color:#555">Sin comentarios</p>';
 }
+document.getElementById('listaComentAdmin').addEventListener('click',e=>{
+  const button=e.target.closest('[data-comentario]');
+  if(button)borrarComent(button.dataset.modelo,button.dataset.comentario);
+});
 window.borrarComent=async(modeloId, comentId)=>{
   if(!confirm('¿Borrar este comentario?')) return;
   await del(docRef(db,"modelos",modeloId,"comentarios",comentId));
