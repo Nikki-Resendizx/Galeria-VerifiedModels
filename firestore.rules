@@ -1,0 +1,77 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAdmin() {
+      return request.auth != null
+        && (request.auth.token.admin == true
+          || request.auth.uid == '2xWKgZwbRGQ1tqVoukZ8U6myHM92');
+    }
+
+    function isVoteUpdate() {
+      let before = resource.data;
+      let after = request.resource.data;
+      return after.diff(before).affectedKeys()
+          .hasOnly(['votosBueno', 'votosMalo', 'actualizado'])
+        && after.votosBueno is int
+        && after.votosMalo is int
+        && before.get('votosBueno', 0) is int
+        && before.get('votosMalo', 0) is int
+        && (
+          (after.votosBueno == before.get('votosBueno', 0) + 1
+            && after.votosMalo == before.get('votosMalo', 0))
+          || (after.votosMalo == before.get('votosMalo', 0) + 1
+            && after.votosBueno == before.get('votosBueno', 0))
+        );
+    }
+
+    function isValidComment() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['texto', 'tg_id', 'tg_username', 'username', 'fecha'])
+        && data.texto is string
+        && data.texto.size() >= 1
+        && data.texto.size() <= 500
+        && data.tg_id is string
+        && data.tg_id.size() <= 40
+        && data.tg_username is string
+        && data.tg_username.size() <= 80
+        && data.username is string
+        && data.username.size() <= 80
+        && data.fecha == request.time;
+    }
+
+    function isValidVoteRecord() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['type', 'creado'])
+        && data.type in ['bueno', 'malo']
+        && data.creado is string
+        && data.creado.size() <= 40;
+    }
+
+    match /modelos/{modeloId} {
+      allow read: if true;
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || isVoteUpdate();
+
+      match /comentarios/{comentarioId} {
+        allow read: if true;
+        allow create: if isValidComment();
+        allow update: if false;
+        allow delete: if isAdmin();
+      }
+
+      match /votos/{votoId} {
+        // get permite comprobar si ya se votó; list queda cerrado.
+        allow get: if true;
+        allow list: if isAdmin();
+        allow create: if isValidVoteRecord();
+        allow update: if false;
+        allow delete: if isAdmin();
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if isAdmin();
+    }
+  }
+}

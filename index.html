@@ -163,6 +163,9 @@ const db = getFirestore(getApp());
 })();
 let modeloActual=null, modelosDB=[], filtroServicio=null, currentSlide=0;
 const BOT_LINK = "https://t.me/GaleriaVerifiedModels_bot/Galeria";
+const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[m]));
+const urlSegura=(valor,permitirImagen=false)=>{const texto=String(valor||'');if(permitirImagen&&/^data:image\/(png|jpe?g|webp|gif);base64,/i.test(texto))return texto;try{const u=new URL(texto);return (u.protocol==='https:'||u.protocol==='http:')?u.href:'';}catch{return '';}};
+const initDataTelegram=()=>window.Telegram?.WebApp?.initData||'';
 if(!localStorage.getItem('miAnonId')){ let tg=window.Telegram?.WebApp?.initDataUnsafe?.user; localStorage.setItem('miAnonId', tg?.id || 'anon_'+Math.random().toString(36).slice(2,7)); }
 function getFotos(m){ let arr=[m.foto]; if(m.foto2) arr.push(m.foto2); if(m.foto3) arr.push(m.foto3); if(m.foto4) arr.push(m.foto4); if(m.fotos && Array.isArray(m.fotos)) arr = arr.concat(m.fotos); return [...new Set(arr)].filter(Boolean).slice(0,5); }
 function getVoterId(){
@@ -185,23 +188,36 @@ function render(lista){
   gal.innerHTML=lista.map(m=>{
     let malo=m.votosMalo||0, bueno=m.votosBueno||0, total=malo+bueno, pBueno=total?Math.round(bueno/total*100):0;
     let ver= total>=5 && pBueno>=80;
-    return `<div class="mini ${ver?'verified':''}" onclick="abrir('${m.id}')">
+    return `<div class="mini ${ver?'verified':''}" data-abrir="${esc(m.id)}">
       ${ver?'<span class="badge-verified">✅ VERIFIED</span>':''}
-      <img src="${m.foto}" loading="lazy" onerror="this.src='Logo.webp'">
-      <div class="mini-nombre"><b>${m.perfil}</b><span>${total?`👍🏻 ${pBueno}% • ${total} votos`:`${m.nacionalidad} • ${m.edad}A`}</span></div>
+      <img src="${esc(urlSegura(m.foto,true))}" loading="lazy" onerror="this.src='logo.webp'">
+      <div class="mini-nombre"><b>${esc(m.perfil)}</b><span>${total?`👍🏻 ${pBueno}% • ${total} votos`:`${esc(m.nacionalidad)} • ${esc(m.edad)}A`}</span></div>
     </div>`;
   }).join('');
   renderTop3();
 }
+document.getElementById('galeria').addEventListener('click',e=>{
+  const card=e.target.closest('[data-abrir]');
+  if(card)abrir(card.dataset.abrir);
+});
 function renderTop3(){
   let top=[...modelosDB].sort((a,b)=> (b.votosBueno||0) - (a.votosBueno||0)).slice(0,3);
-  document.getElementById('top3').innerHTML=top.map(m=>`<div class="top3-card" onclick="abrir('${m.id}')"><img src="${m.foto}"><b>🥇 ${m.perfil}</b><span style="font-size:9px;color:#00ff88">${m.votosBueno||0} 👍🏻</span></div>`).join('');
+  document.getElementById('top3').innerHTML=top.map(m=>`<div class="top3-card" data-abrir="${esc(m.id)}"><img src="${esc(urlSegura(m.foto,true))}" onerror="this.src='logo.webp'"><b>🥇 ${esc(m.perfil)}</b><span style="font-size:9px;color:#00ff88">${m.votosBueno||0} 👍🏻</span></div>`).join('');
 }
+document.getElementById('top3').addEventListener('click',e=>{
+  const card=e.target.closest('[data-abrir]');
+  if(card)abrir(card.dataset.abrir);
+});
 function buildChips(){
   let all=new Set(); modelosDB.forEach(m=> (m.servicios||[]).forEach(s=>all.add(s)));
-  let html=`<span class="chip ${!filtroServicio?'active':''}" onclick="setChip(null)">Todas</span>`;
-  all.forEach(s=> html+=`<span class="chip ${filtroServicio===s?'active':''}" onclick="setChip('${s.replace(/'/g,'')}')">${s}</span>`);
-  document.getElementById('chips').innerHTML=html;
+  const servicios=[...all];
+  let html=`<span class="chip ${!filtroServicio?'active':''}" data-chip="">Todas</span>`;
+  servicios.forEach((servicio,i)=> html+=`<span class="chip ${filtroServicio===servicio?'active':''}" data-chip="${i}">${esc(servicio)}</span>`);
+  const chips=document.getElementById('chips');
+  chips.innerHTML=html;
+  chips.querySelectorAll('[data-chip]').forEach(chip=>{
+    chip.onclick=()=>setChip(chip.dataset.chip===''?null:servicios[Number(chip.dataset.chip)]);
+  });
 }
 window.setChip=(s)=>{ filtroServicio=s; filtrar(); buildChips(); }
 window.filtrar=()=>{
@@ -220,7 +236,7 @@ let comentariosUnsub=null;
 window.abrir=async(id)=>{
   let m=modelosDB.find(x=>x.id===id); if(!m) return; modeloActual=m; currentSlide=0;
   let fotos=getFotos(m);
-  document.getElementById('track').innerHTML=fotos.map(f=>`<img src="${f}" onerror="this.src='Logo.webp'">`).join('');
+  document.getElementById('track').innerHTML=fotos.map(f=>`<img src="${esc(urlSegura(f,true))}" onerror="this.src='logo.webp'">`).join('');
   document.getElementById('track').style.transform='translateX(0)';
   document.getElementById('dots').innerHTML=fotos.map((_,i)=>`<div class="dot ${i===0?'active':''}"></div>`).join('');
   let startX=0; const car=document.getElementById('carousel');
@@ -229,10 +245,11 @@ window.abrir=async(id)=>{
   document.getElementById('mNombre').innerText=m.perfil;
   document.getElementById('mUser').innerText='@'+m.username;
   document.getElementById('mInfo').innerText=`${m.nacionalidad} • ${m.edad} años`;
-  document.getElementById('mServs').innerHTML=(m.servicios||[]).map(s=>`<span class="tag">${s}</span>`).join('') || '<span style="color:#555">Sin servicios</span>';
+  document.getElementById('mServs').innerHTML=(m.servicios||[]).map(s=>`<span class="tag">${esc(s)}</span>`).join('') || '<span style="color:#555">Sin servicios</span>';
   document.getElementById('mDesc').innerText=`"${m.descripcion||''}"`;
-  document.getElementById('mCanal').href=m.canal_free||'#';
-  document.getElementById('mContacto').href=m.username?`https://t.me/${m.username.replace('@','')}`:'#';
+  document.getElementById('mCanal').href=urlSegura(m.canal_free)||'#';
+  const usernameSeguro=String(m.username||'').replace(/^@/,'').replace(/[^A-Za-z0-9_]/g,'');
+  document.getElementById('mContacto').href=usernameSeguro?`https://t.me/${usernameSeguro}`:'#';
   document.getElementById('mContacto').style.display=m.username?'flex':'none';
   let malo=m.votosMalo||0, bueno=m.votosBueno||0, total=malo+bueno, pBueno=total?Math.round(bueno/total*100):0;
   document.getElementById('mVerified').style.display=(total>=5 && pBueno>=80)?'block':'none';
@@ -288,11 +305,9 @@ window.votar=async(tipo)=>{
     document.getElementById('btnMalo').disabled=true;
     document.getElementById('btnBueno').disabled=true;
     document.getElementById('yaVotoMsg').style.display='block';
-    let tg_id=window.Telegram?.WebApp?.initDataUnsafe?.user?.id || voterId;
-    let username=window.Telegram?.WebApp?.initDataUnsafe?.user?.username ? '@'+window.Telegram.WebApp.initDataUnsafe.user.username : 'ID:'+tg_id;
     let m=modelosDB.find(x=>x.id===id)||modeloActual;
     const total=result.bueno+result.malo;
-    fetch('/api/voto',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tipo,modelo:{perfil:m.perfil,username:m.username,id:m.id},username,tg_id,total})}).catch(()=>{});
+    fetch('/api/voto',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tipo,modelo:{perfil:m.perfil,username:m.username,id:m.id},total,initData:initDataTelegram()})}).catch(()=>{});
   }catch(e){ alert('Error: '+e.message); }
 }
 window.compartir=()=>{
@@ -321,15 +336,14 @@ function cargarComentarios(modeloId){
     let html=''; snap.forEach(d=>{
       let c=d.data();
       let esMio = c.tg_id?.toString() === miId;
-      html+=`<div class="coment"><b>👤 Anónimo • ${new Date(c.fecha?.seconds*1000||Date.now()).toLocaleDateString()}</b><span>${c.texto}</span>${esMio?`<br><button onclick="borrarMiComent('${d.id}')" style="background:#222;color:#ff2d2d;border:1px solid #ff2d2d;border-radius:10px;font-size:10px;padding:3px 8px;margin-top:4px;cursor:pointer">🗑️ Borrar mi comentario</button>`:''}</div>`;
+      html+=`<div class="coment"><b>👤 Anónimo • ${new Date(c.fecha?.seconds*1000||Date.now()).toLocaleDateString()}</b><span>${esc(c.texto)}</span></div>`;
     });
     document.getElementById('listaComent').innerHTML= html || '<span style="color:#555;font-size:11px">Sé el primero en comentar 🩷</span>';
   });
 }
-window.borrarMiComent=async(comentId)=>{ if(!modeloActual) return; if(!confirm('¿Borrar tu comentario?')) return; await deleteDoc(doc(db,"modelos",modeloActual.id,"comentarios",comentId)); }
 // ✅ FIX V3.3 - COMENTARIO CON AVISO A CANAL -1004377732507
 window.enviarComent=async()=>{
-  let txt=document.getElementById('inputComent').value.trim();
+  let txt=document.getElementById('inputComent').value.trim().slice(0,500);
   if(!txt ||!modeloActual) return;
   let tg_id = (window.Telegram?.WebApp?.initDataUnsafe?.user?.id || localStorage.getItem('miAnonId') || '').toString();
   let tg_username = window.Telegram?.WebApp?.initDataUnsafe?.user?.username? '@'+window.Telegram?.WebApp?.initDataUnsafe?.user?.username : 'Anon_'+tg_id.slice(0,5);
@@ -344,10 +358,7 @@ window.enviarComent=async()=>{
       body:JSON.stringify({
         modelo:{perfil:m.perfil, username:m.username, id:m.id},
         comentario:txt,
-        texto:txt,
-        usuario:{nombre:tg_username, username:tg_username, id:tg_id, comentario:txt},
-        username:tg_username,
-        tg_id:tg_id
+        initData:initDataTelegram()
       })
     }).catch(()=>{});
   }catch(e){ alert('Error: '+e.message); }
@@ -369,7 +380,7 @@ onSnapshot(collection(db,"modelos"), (snap)=>{
     if(match) mId = decodeURIComponent(match[1]);
   }
   if(mId){ setTimeout(()=>abrir(mId),800); }
-});
+}, e=>{ document.getElementById('galeria').innerHTML='<p style="color:silver;grid-column:span 2">No se pudo cargar la galería</p>'; });
 </script>
 </body>
 </html>
